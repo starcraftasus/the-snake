@@ -9,6 +9,7 @@ SCREEN_HEIGHT = 480
 GRID_SIZE = 20
 GRID_WIDTH = SCREEN_WIDTH // GRID_SIZE
 GRID_HEIGHT = SCREEN_HEIGHT // GRID_SIZE
+START_POSITION = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
 
 UP = (0, -1)
 DOWN = (0, 1)
@@ -38,12 +39,11 @@ class GameObject:
 
     def __init__(self):
         """Задать начальную позицию и цвет игрового объекта."""
-        self.position = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
+        self.position = START_POSITION
         self.body_color = None
 
     def draw(self):
         """Определить отрисовку в дочернем классе."""
-        pass
 
     def draw_cell(self, position):
         """Нарисовать клетку с рамкой и цветом игрового объекта."""
@@ -55,13 +55,13 @@ class GameObject:
 class Apple(GameObject):
     """Яблоко, которое увеличивает длину змейки."""
 
-    def __init__(self, occupied_positions=()):
+    def __init__(self, occupied_positions=(START_POSITION,)):
         """Создать яблоко в случайной свободной клетке."""
         super().__init__()
         self.body_color = APPLE_COLOR
         self.randomize_position(occupied_positions)
 
-    def randomize_position(self, occupied_positions=()):
+    def randomize_position(self, occupied_positions=(START_POSITION,)):
         """Выбрать случайную клетку, не занятую змейкой."""
         occupied = set(occupied_positions)
         free_positions = [
@@ -86,11 +86,11 @@ class Snake(GameObject):
         self.body_color = SNAKE_COLOR
         self.reset(RIGHT)
 
-    def update_direction(self):
-        """Применить направление, выбранное с клавиатуры."""
-        if self.next_direction is not None:
-            self.direction = self.next_direction
-            self.next_direction = None
+    def update_direction(self, direction):
+        """Изменить направление без разворота на 180 градусов."""
+        direction_x, direction_y = self.direction
+        if direction != (-direction_x, -direction_y):
+            self.direction = direction
 
     def move(self):
         """Передвинуть змейку на одну клетку в текущем направлении."""
@@ -101,13 +101,13 @@ class Snake(GameObject):
             (head_y + direction_y * GRID_SIZE) % SCREEN_HEIGHT,
         )
         self.positions.insert(0, new_head)
-        if len(self.positions) > self.length:
-            self.last = self.positions.pop()
-        else:
-            self.last = None
+        self.last = (
+            self.positions.pop()
+            if len(self.positions) > self.length else None
+        )
 
     def draw(self):
-        """Стереть старый хвост и нарисовать все сегменты змейки."""
+        """Стереть старый хвост и нарисовать сегменты змейки."""
         if self.last is not None:
             last_rect = pygame.Rect(self.last, (GRID_SIZE, GRID_SIZE))
             pygame.draw.rect(screen, BOARD_BACKGROUND_COLOR, last_rect)
@@ -121,27 +121,28 @@ class Snake(GameObject):
     def reset(self, direction=None):
         """Вернуть змейку в центр с заданным или случайным направлением."""
         self.length = 1
-        self.positions = [self.position]
+        self.positions = [START_POSITION]
         self.direction = (
             choice((UP, DOWN, LEFT, RIGHT))
             if direction is None else direction
         )
-        self.next_direction = None
         self.last = None
 
 
 def handle_keys(game_object):
-    """Обработать закрытие окна и нажатия стрелок без разворота назад."""
+    """Обработать закрытие окна и нажатия стрелок."""
+    direction = game_object.direction
+    direction_x, direction_y = direction
+    opposite_direction = (-direction_x, -direction_y)
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             pygame.quit()
             raise SystemExit
         if event.type == pygame.KEYDOWN:
-            direction = KEY_DIRECTIONS.get(event.key)
-            direction_x, direction_y = game_object.direction
-            opposite_direction = (-direction_x, -direction_y)
-            if direction is not None and direction != opposite_direction:
-                game_object.next_direction = direction
+            new_direction = KEY_DIRECTIONS.get(event.key, direction)
+            if new_direction != opposite_direction:
+                direction = new_direction
+    game_object.update_direction(direction)
 
 
 def main():
@@ -150,29 +151,24 @@ def main():
     snake = Snake()
     apple = Apple(snake.positions)
     screen.fill(BOARD_BACKGROUND_COLOR)
-
     while True:
         clock.tick(SPEED)
         handle_keys(snake)
-        snake.update_direction()
         snake.move()
-
         head_position = snake.get_head_position()
-        apple_eaten = head_position == apple.position
-        if apple_eaten:
+        if head_position == apple.position:
             snake.length += 1
-
-        # Сбросить игру при столкновении или заполнении поля.
-        if (
-            head_position in snake.positions[1:]
-            or snake.length == GRID_WIDTH * GRID_HEIGHT
-        ):
+            if snake.last is not None:
+                snake.positions.append(snake.last)
+                snake.last = None
+            if snake.length == GRID_WIDTH * GRID_HEIGHT:
+                snake.reset()
+                screen.fill(BOARD_BACKGROUND_COLOR)
+            apple.randomize_position(snake.positions)
+        elif head_position in snake.positions[1:]:
             snake.reset()
             screen.fill(BOARD_BACKGROUND_COLOR)
-
-        if apple_eaten or apple.position in snake.positions:
             apple.randomize_position(snake.positions)
-
         snake.draw()
         apple.draw()
         pygame.display.update()
